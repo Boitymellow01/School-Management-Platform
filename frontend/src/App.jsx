@@ -54,7 +54,7 @@ export default function App() {
         <Route path="exams" element={<ManageExams />} />
         <Route path="attendance" element={<ManageAttendance />} />
         <Route path="announcements" element={<ManageAnnouncements />} />
-        <Route path="assignments" element={<Assignments canPost />} />
+       
         <Route path="events" element={<Events canPost />} />
         <Route path="library" element={<ManageLibrary />} />
         <Route path="performance" element={<ClassPerformance />} />
