@@ -27,7 +27,7 @@ const BENEFITS = [
 ];
 
 const STEPS = [
-  { title: "Create your account", text: "Students and teachers register with their name, email and a password." },
+  { title: "Create your account", text: "Students register with their name, email and a password. The administrator adds teachers." },
   { title: "Sign in to your portal", text: "You are taken straight to the dashboard for your role." },
   { title: "Start using it", text: "Check attendance, results, assignments and announcements." },
 ];

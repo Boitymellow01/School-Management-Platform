@@ -29,20 +29,20 @@ router.get("/", auth(), wrap(async (req, res) => {
   res.json(await Exam.find(filter).populate("class", "name").sort("-date"));
 }));
 
-router.post("/", auth(["admin", "teacher"]), wrap(async (req, res) => {
+router.post("/", auth(["teacher"]), wrap(async (req, res) => {
   const { title, subject, class: cls, date, totalMarks } = req.body || {};
   if (!title || !cls || !date) return res.status(400).json({ message: "title, class, date required" });
-  if (req.user.role === "teacher" && !(await teacherOwnsClass(req.user.id, cls))) {
+  if (!(await teacherOwnsClass(req.user.id, cls))) {
     return res.status(403).json({ message: "Not your class" });
   }
   res.status(201).json(await Exam.create({ title, subject, class: cls, date, totalMarks }));
 }));
 
 // Marks for one exam: [{ student, marks }]
-router.put("/:id/marks", auth(["admin", "teacher"]), wrap(async (req, res) => {
+router.put("/:id/marks", auth(["teacher"]), wrap(async (req, res) => {
   const exam = await Exam.findById(req.params.id);
   if (!exam) return res.status(404).json({ message: "Not found" });
-  if (req.user.role === "teacher" && !(await teacherOwnsClass(req.user.id, exam.class))) {
+  if (!(await teacherOwnsClass(req.user.id, exam.class))) {
     return res.status(403).json({ message: "Not your class" });
   }
   const results = Array.isArray(req.body.results) ? req.body.results : [];

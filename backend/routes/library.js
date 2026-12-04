@@ -77,11 +77,10 @@ router.get("/loans", auth(["admin"]), wrap(async (req, res) => {
   res.json(await Loan.find(filter).populate("book", "title").populate("borrower", "name email").sort("-borrowedAt").limit(200));
 }));
 
-// Return a book: the borrower themself or an admin.
-router.post("/loans/:id/return", auth(["student", "admin"]), wrap(async (req, res) => {
+// Return a book: only the admin, once the book is handed back.
+router.post("/loans/:id/return", auth(["admin"]), wrap(async (req, res) => {
   const loan = await Loan.findById(req.params.id);
   if (!loan) return res.status(404).json({ message: "Not found" });
-  if (req.user.role !== "admin" && String(loan.borrower) !== String(req.user.id)) return res.status(403).json({ message: "Not yours" });
   if (loan.returnedAt) return res.status(409).json({ message: "Already returned" });
   loan.returnedAt = new Date();
   await loan.save();

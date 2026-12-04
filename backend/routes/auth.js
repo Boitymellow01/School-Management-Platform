@@ -20,11 +20,11 @@ router.post("/login", wrap(async (req, res) => {
   res.json({ token, user: { id: user._id, name: user.name, email: user.email, role: user.role } });
 }));
 
-// Self-registration. Only student and teacher accounts - admins are never created here.
+// Self-registration is for students only. The admin creates teacher accounts.
 router.post("/register", wrap(async (req, res) => {
   const b = req.body || {};
-  if (!["student", "teacher"].includes(b.role)) {
-    return res.status(403).json({ message: "Only student or teacher accounts can register here" });
+  if (b.role !== "student") {
+    return res.status(403).json({ message: "Only students can register here. Teachers are added by the administrator." });
   }
   const name = String(b.name || "").trim();
   const email = String(b.email || "").toLowerCase().trim();
@@ -32,25 +32,16 @@ router.post("/register", wrap(async (req, res) => {
   if (!name || !email || !password) return res.status(400).json({ message: "Name, email and password are required" });
   if (password.length < 6) return res.status(400).json({ message: "Password must be at least 6 characters" });
   const studentNumber = String(b.studentNumber || "").trim();
-  if (b.role === "student" && !studentNumber) return res.status(400).json({ message: "Student number is required" });
-  let grade = null, grades = [];
-  if (b.role === "student") {
-    grade = normGrade(b.grade);
-    if (!grade) return res.status(400).json({ message: "Please choose your grade" });
-  } else {
-    grades = parseGrades(b.grades);
-    if (!grades || !grades.length) return res.status(400).json({ message: "Please choose at least one grade you teach" });
-  }
+  if (!studentNumber) return res.status(400).json({ message: "Student number is required" });
+  const grade = normGrade(b.grade);
+  if (!grade) return res.status(400).json({ message: "Please choose your grade" });
 
   if (await User.exists({ email })) return res.status(409).json({ message: "Email already in use" });
-  if (b.role === "student" && (await Student.exists({ studentNumber }))) {
-    return res.status(409).json({ message: "Student number already registered" });
-  }
+  if (await Student.exists({ studentNumber })) return res.status(409).json({ message: "Student number already registered" });
 
-  const user = await User.create({ name, email, password, role: b.role });
+  const user = await User.create({ name, email, password, role: "student" });
   try {
-    if (b.role === "student") await Student.create({ user: user._id, studentNumber, grade });
-    else await Teacher.create({ user: user._id, subject: String(b.subject || "").trim(), phone: String(b.phone || "").trim(), grades });
+    await Student.create({ user: user._id, studentNumber, grade });
   } catch (e) {
     await User.findByIdAndDelete(user._id); // don't leave a half-made account behind
     throw e;

@@ -14,4 +14,4 @@ export function useFetch(path) {
 }
 
 export const fmtDate = (d) => new Date(d).toLocaleDateString();
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => new Date().toLocaleDateString("en-CA"); // local date, YYYY-MM-DD

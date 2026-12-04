@@ -2,8 +2,8 @@ import { NavLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 const LINKS = {
-  admin: [["", "Dashboard"], ["students", "Students"], ["teachers", "Teachers"], ["classes", "Classes"], ["exams", "Exams"], ["attendance", "Attendance"],  ["events", "Events"], ["library", "Library"], ["performance", "Performance"], ["announcements", "Announcements"], ["profile", "Profile"], ["settings", "School Settings"]],
-  teacher: [["", "Dashboard"], ["classes", "My Classes"], ["students", "Students"], ["teachers", "Teachers"], ["attendance", "Take Attendance"], ["marks", "Exams & Marks"], ["assignments", "Assignments"], ["events", "Events"], ["performance", "Performance"], ["announcements", "Announcements"], ["profile", "Profile"]],
+  admin: [["", "Dashboard"], ["students", "Students"], ["teachers", "Teachers"], ["classes", "Classes"], ["attendance", "Attendance"], ["events", "Events"], ["library", "Library"], ["performance", "Performance"], ["announcements", "Announcements"], ["profile", "Profile"], ["settings", "School Settings"]],
+  teacher: [["", "Dashboard"], ["classes", "My Classes"], ["students", "Students"], ["attendance", "Take Attendance"], ["marks", "Exams & Marks"], ["assignments", "Assignments"], ["events", "Events"], ["performance", "Performance"], ["announcements", "Announcements"], ["profile", "Profile"]],
   student: [["", "Dashboard"], ["classes", "My Class"], ["attendance", "My Attendance"], ["exams", "My Exams"], ["library", "Library"], ["assignments", "Assignments"], ["events", "Events"], ["performance", "My Performance"], ["announcements", "Announcements"], ["profile", "Profile"]],
 };
 
