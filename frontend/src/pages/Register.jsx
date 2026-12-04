@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { GRADES } from "../grades";
 
-const blank = { name: "", email: "", password: "", confirm: "", studentNumber: "", grade: "" };
+const blank = { name: "", email: "", password: "", confirm: "", grade: "" };
 
 // Password field with Show/Hide inside the box
 function PasswordInput(props) {
@@ -64,7 +64,7 @@ export default function Register() {
         <p className="muted">Teachers get their account from the school administrator.</p>
         <label>Full name<input value={form.name} onChange={set("name")} required autoFocus /></label>
         <label>Email<input type="email" value={form.email} onChange={set("email")} required /></label>
-        <label>Student number<input value={form.studentNumber} onChange={set("studentNumber")} required /></label>
+        
         <label>Grade
           <select value={form.grade} onChange={set("grade")} required>
             <option value="">— choose your grade —</option>

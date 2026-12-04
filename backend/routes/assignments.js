@@ -1,8 +1,8 @@
 const router = require("express").Router();
 const multer = require("multer");
 const path = require("path");
-const fs = require("fs");
 const crypto = require("crypto");
+const { createClient } = require("@supabase/supabase-js");
 const Assignment = require("../models/Assignment");
 const Class = require("../models/Class");
 const Student = require("../models/Student");
@@ -11,19 +11,19 @@ const { wrap, myTeacher, myStudent } = require("../utils");
 
 const populate = (q) => q.populate("class", "name").populate("createdBy", "name");
 
-// ---------- File uploads ----------
-const UPLOAD_DIR = path.join(__dirname, "..", "uploads", "submissions");
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+// ---------- File storage (Supabase Storage, private bucket) ----------
+// The service key stays on the server only. Never put it in the frontend.
+const BUCKET = process.env.SUPABASE_BUCKET || "submissions";
+const supabase =
+  process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY
+    ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY, { auth: { persistSession: false } })
+    : null;
+if (!supabase) console.warn("SUPABASE_URL / SUPABASE_SERVICE_KEY not set: document uploads are disabled");
 
 const ALLOWED_EXT = new Set([".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".txt", ".png", ".jpg", ".jpeg"]);
 
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: UPLOAD_DIR,
-    // Random name on disk so students can't guess or overwrite each other's files
-    filename: (req, file, cb) =>
-      cb(null, crypto.randomBytes(16).toString("hex") + path.extname(file.originalname).toLowerCase()),
-  }),
+  storage: multer.memoryStorage(), // file is held in memory, then sent to Supabase
   limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
   fileFilter: (req, file, cb) =>
     ALLOWED_EXT.has(path.extname(file.originalname).toLowerCase())
@@ -39,11 +39,14 @@ const takeFile = (req, res, next) =>
     res.status(400).json({ message });
   });
 
-const removeFile = (storedName) => {
-  if (storedName) fs.unlink(path.join(UPLOAD_DIR, storedName), () => {});
+// storedName in the database now holds the object key inside the bucket
+const removeFiles = async (keys) => {
+  const list = keys.filter(Boolean);
+  if (!supabase || !list.length) return;
+  try { await supabase.storage.from(BUCKET).remove(list); } catch (e) { console.error("File cleanup failed:", e.message); }
 };
 
-// Never expose the on-disk name to the browser
+// Never expose the storage key to the browser
 const publicSub = (s) => {
   if (!s) return s;
   const { file, ...rest } = s;
@@ -96,47 +99,50 @@ router.post("/", auth(["teacher"]), wrap(async (req, res) => {
 // Student hands in (or changes) their answer and/or document, until it has been marked
 router.post("/:id/submit", auth(["student"]), takeFile, wrap(async (req, res) => {
   const newFile = req.file;
-  const discard = () => newFile && removeFile(newFile.filename); // delete the upload if we reject the request
 
   const text = String(req.body?.text || "").trim();
-  if (text.length > 10000) {
-    discard();
-    return res.status(400).json({ message: "Answer is too long (10 000 characters maximum)" });
-  }
+  if (text.length > 10000) return res.status(400).json({ message: "Answer is too long (10 000 characters maximum)" });
 
   const s = await myStudent(req.user.id);
   const a = await Assignment.findById(req.params.id);
-  if (!s || !a || String(a.class) !== String(s.class)) {
-    discard();
-    return res.status(404).json({ message: "Assignment not found" });
-  }
+  if (!s || !a || String(a.class) !== String(s.class)) return res.status(404).json({ message: "Assignment not found" });
 
   const old = a.submissions.find((x) => String(x.student) === String(s._id));
-  if (old && old.grade !== null) {
-    discard();
-    return res.status(409).json({ message: "Already marked, so it can't be changed" });
-  }
+  if (old && old.grade !== null) return res.status(409).json({ message: "Already marked, so it can't be changed" });
 
   // Keep the existing file unless the student replaces or removes it
   const removeOld = req.body?.removeFile === "true";
   const keptFile = old && !removeOld && !newFile ? old.file : null;
-  if (!text && !newFile && !keptFile) {
-    discard();
-    return res.status(400).json({ message: "Write an answer or attach a document" });
+  if (!text && !newFile && !keptFile) return res.status(400).json({ message: "Write an answer or attach a document" });
+  if (newFile && !supabase) return res.status(503).json({ message: "Document uploads are not configured on the server" });
+
+  // Upload the new document (nothing has been saved yet, so a failure here changes nothing)
+  let file = keptFile;
+  if (newFile) {
+    const key = `${a._id}/${crypto.randomBytes(16).toString("hex")}${path.extname(newFile.originalname).toLowerCase()}`;
+    const { error } = await supabase.storage.from(BUCKET).upload(key, newFile.buffer, {
+      contentType: newFile.mimetype,
+      upsert: false,
+    });
+    if (error) {
+      console.error("Upload failed:", error.message);
+      return res.status(502).json({ message: "Could not store the document. Please try again." });
+    }
+    file = { originalName: newFile.originalname, storedName: key, mimetype: newFile.mimetype, size: newFile.size };
   }
 
   const late = isLate(a.dueDate);
-  const file = newFile
-    ? { originalName: newFile.originalname, storedName: newFile.filename, mimetype: newFile.mimetype, size: newFile.size }
-    : keptFile;
-
-  if (old) {
-    if (old.file && old.file.storedName !== file?.storedName) removeFile(old.file.storedName);
-    Object.assign(old, { text, file, late, submittedAt: new Date() });
-  } else {
-    a.submissions.push({ student: s._id, text, file, late, submittedAt: new Date() });
+  const oldKey = old?.file?.storedName;
+  try {
+    if (old) Object.assign(old, { text, file, late, submittedAt: new Date() });
+    else a.submissions.push({ student: s._id, text, file, late, submittedAt: new Date() });
+    await a.save();
+  } catch (err) {
+    if (newFile) await removeFiles([file.storedName]); // don't leave an orphan upload
+    throw err;
   }
-  await a.save();
+
+  if (oldKey && oldKey !== file?.storedName) await removeFiles([oldKey]); // replaced or removed
   res.json({ late });
 }));
 
@@ -166,7 +172,12 @@ router.get("/:id/file/:studentId", auth(["teacher", "student"]), wrap(async (req
 
   const sub = (a.submissions || []).find((x) => String(x.student) === String(req.params.studentId));
   if (!sub?.file) return res.status(404).json({ message: "No file" });
-  res.download(path.join(UPLOAD_DIR, sub.file.storedName), sub.file.originalName);
+  if (!supabase) return res.status(503).json({ message: "Document storage is not configured on the server" });
+
+  const { data, error } = await supabase.storage.from(BUCKET).download(sub.file.storedName);
+  if (error || !data) return res.status(404).json({ message: "File not found in storage" });
+  res.attachment(sub.file.originalName); // sets Content-Disposition and content type
+  res.send(Buffer.from(await data.arrayBuffer()));
 }));
 
 router.put("/:id/grade", auth(["teacher"]), wrap(async (req, res) => {
@@ -190,8 +201,9 @@ router.delete("/:id", auth(["admin", "teacher"]), wrap(async (req, res) => {
   const a = await Assignment.findById(req.params.id);
   if (!a) return res.status(404).json({ message: "Not found" });
   if (req.user.role !== "admin" && String(a.createdBy) !== String(req.user.id)) return res.status(403).json({ message: "Not yours" });
-  (a.submissions || []).forEach((s) => removeFile(s.file?.storedName)); // clean up uploaded documents
+  const keys = (a.submissions || []).map((s) => s.file?.storedName);
   await a.deleteOne();
+  await removeFiles(keys); // clean up uploaded documents
   res.json({ message: "Deleted" });
 }));
 
